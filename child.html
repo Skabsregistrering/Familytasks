@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="da">
 <head>
@@ -114,16 +115,15 @@ button:disabled{
   overflow:hidden;
 }
 
-.task-image,
 .task-video{
   width:100%;
-  max-height:320px;
-  aspect-ratio:1.15;
+  max-height:360px;
+  aspect-ratio:16/9;
   object-fit:contain;
   display:block;
   margin:0 auto 16px;
   border-radius:14px;
-  background:#f7f8fc;
+  background:#111;
 }
 
 .task-title{
@@ -343,43 +343,43 @@ async function callFunction(name, body){
   return data;
 }
 
+/* Kun MP4-videoer vises.
+   Gamle GIF- og billedfiler ignoreres. */
+
 function isVideoUrl(url){
-  return /\.mp4(?:[?#]|$)/i.test(url);
+  if(!url) return false;
+
+  try{
+    const parsedUrl = new URL(url, location.href);
+    return /\.mp4$/i.test(parsedUrl.pathname);
+  }catch{
+    return /\.mp4(?:[?#]|$)/i.test(url);
+  }
 }
 
 function createTaskMedia(task){
   if(!task.image_url) return null;
 
-  if(isVideoUrl(task.image_url)){
-    const video = document.createElement("video");
-
-    video.className = "task-video";
-    video.src = task.image_url;
-    video.controls = true;
-    video.playsInline = true;
-    video.preload = "metadata";
-
-    video.onerror = () => {
-      video.replaceWith(
-        document.createTextNode("Videoen kunne ikke indlæses.")
-      );
-    };
-
-    return video;
+  if(!isVideoUrl(task.image_url)){
+    return null;
   }
 
-  const image = document.createElement("img");
+  const video = document.createElement("video");
 
-  image.className = "task-image";
-  image.src = task.image_url;
-  image.alt = "Sådan udfører du opgaven: " + task.title;
-  image.loading = "lazy";
+  video.className = "task-video";
+  video.src = task.image_url;
+  video.controls = true;
+  video.playsInline = true;
+  video.preload = "metadata";
 
-  image.onerror = () => {
-    image.remove();
+  video.onerror = () => {
+    const message = document.createElement("p");
+    message.className = "small";
+    message.textContent = "Videoen kunne ikke indlæses.";
+    video.replaceWith(message);
   };
 
-  return image;
+  return video;
 }
 
 function createStatus(text, className){
