@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="da">
 <head>
@@ -305,6 +304,11 @@ header{margin-bottom:30px}
             <input id="taskCategory" type="text" maxlength="60" placeholder="F.eks. Morgenrutine">
           </div>
           <div class="full">
+            <label for="taskVideo" id="taskVideoLabel">Instruktionsvideo (MP4 – valgfrit)</label>
+            <input id="taskVideo" type="file" accept="video/mp4,.mp4">
+            <div class="task-hint" id="taskVideoHint">Vælg en MP4-video på maks. 100 MB. Barnet kan afspille den direkte på sin opgaveside.</div>
+          </div>
+          <div class="full">
             <label class="task-child-option" style="margin-top:17px;">
               <input id="taskRequiresApproval" type="checkbox" checked>
               <span id="taskApprovalLabel">Kræver godkendelse fra en forælder</span>
@@ -411,7 +415,9 @@ header{margin-bottom:30px}
       taskPoints:"Point",taskStars:"Stjerner",taskRecurrence:"Gentagelse",
       taskSelection:"Hvem vælger opgaven?",taskChildren:"Tildel til børn",
       taskChildrenHint:"Vælg mindst ét barn ved tildelte opgaver.",
-      taskCategory:"Kategori (valgfrit)",taskApproval:"Kræver godkendelse fra en forælder",
+      taskCategory:"Kategori (valgfrit)",taskVideo:"Instruktionsvideo (MP4 – valgfrit)",
+      taskVideoHint:"Vælg en MP4-video på maks. 100 MB. Barnet kan afspille den direkte på sin opgaveside.",
+      taskApproval:"Kræver godkendelse fra en forælder",
       createTask:"Opret opgave",taskList:"Aktive opgaver",
       noTasks:"Der er endnu ikke oprettet opgaver.",
       noChildrenForTasks:"Opret først et barn, før du kan tildele opgaver.",
@@ -502,7 +508,9 @@ header{margin-bottom:30px}
       taskPoints:"Points",taskStars:"Stars",taskRecurrence:"Repeat",
       taskSelection:"Who chooses the task?",taskChildren:"Assign to children",
       taskChildrenHint:"Select at least one child for assigned tasks.",
-      taskCategory:"Category (optional)",taskApproval:"Requires approval from a parent",
+      taskCategory:"Category (optional)",taskVideo:"Instruction video (MP4 – optional)",
+      taskVideoHint:"Choose an MP4 video up to 100 MB. The child can play it directly on the task page.",
+      taskApproval:"Requires approval from a parent",
       createTask:"Create task",taskList:"Active tasks",
       noTasks:"No tasks have been created yet.",
       noChildrenForTasks:"Create a child first before assigning tasks.",
@@ -602,7 +610,8 @@ header{margin-bottom:30px}
       taskPointsLabel:"taskPoints",taskStarsLabel:"taskStars",
       taskRecurrenceLabel:"taskRecurrence",taskSelectionLabel:"taskSelection",
       taskChildrenLabel:"taskChildren",taskChildrenHint:"taskChildrenHint",
-      taskCategoryLabel:"taskCategory",taskApprovalLabel:"taskApproval",
+      taskCategoryLabel:"taskCategory",taskVideoLabel:"taskVideo",
+      taskVideoHint:"taskVideoHint",taskApprovalLabel:"taskApproval",
       taskListTitle:"taskList",approvalTitle:"approvalTitle",
       approvalSubtitle:"approvalSubtitle",
       approvalHistoryTitle:"approvalHistoryTitle",
@@ -774,8 +783,7 @@ header{margin-bottom:30px}
     await loadRewards();
     await loadRewardRequests();
   }
-
-  async function loadFamilyInvitations(){
+    async function loadFamilyInvitations(){
     const list=$("invitationList");
     list.innerHTML="";
     list.appendChild(makeTextElement("div",t("invitationLoading"),"task-empty"));
@@ -1331,6 +1339,18 @@ header{margin-bottom:30px}
       setMessage("taskMessage",t("chooseChild"));return;
     }
     const title=$("taskTitle").value.trim();
+    const videoFile=$("taskVideo").files[0]||null;
+    if(videoFile){
+      const isMp4=videoFile.type==="video/mp4"||/\.mp4$/i.test(videoFile.name);
+      if(!isMp4){
+        setMessage("taskMessage",currentLanguage==="da"?"Vælg en MP4-videofil.":"Please choose an MP4 video file.");
+        return;
+      }
+      if(videoFile.size>100*1024*1024){
+        setMessage("taskMessage",currentLanguage==="da"?"Videoen må maksimalt fylde 100 MB.":"The video must be no larger than 100 MB.");
+        return;
+      }
+    }
     const points=Number($("taskPoints").value);
     const stars=Number($("taskStars").value);
     if(!title||!Number.isInteger(points)||points<0||!Number.isInteger(stars)||stars<0){
@@ -1339,14 +1359,25 @@ header{margin-bottom:30px}
 
     const button=$("createTaskButton");button.disabled=true;button.textContent=t("taskLoading");
     let createdTaskId=null;
+    let uploadedVideoPath=null;
     try{
+      let videoUrl=null;
+      if(videoFile){
+        uploadedVideoPath=selectedFamilyId+"/"+crypto.randomUUID()+".mp4";
+        const {error:uploadError}=await db.storage.from("task-media").upload(
+          uploadedVideoPath,videoFile,{contentType:"video/mp4",upsert:false}
+        );
+        if(uploadError)throw uploadError;
+        const {data:publicUrlData}=db.storage.from("task-media").getPublicUrl(uploadedVideoPath);
+        videoUrl=publicUrlData.publicUrl;
+      }
       const taskData={
         family_id:selectedFamilyId,title,
         description:$("taskDescription").value.trim()||null,
         category:$("taskCategory").value.trim()||null,
         selection_type:selectionType,recurrence:$("taskRecurrence").value,
         points,stars,requires_approval:$("taskRequiresApproval").checked,
-        created_by:currentUser.id,is_active:true
+        image_url:videoUrl,created_by:currentUser.id,is_active:true
       };
       const {data:task,error:taskError}=await db.from("tasks").insert(taskData).select("id").single();
       if(taskError)throw taskError;
@@ -1367,6 +1398,9 @@ header{margin-bottom:30px}
       renderTaskChildChoices();
       setMessage("taskMessage",t("taskSuccess"),"success");await loadTasks();
     }catch(error){
+      if(uploadedVideoPath){
+        await db.storage.from("task-media").remove([uploadedVideoPath]).catch(()=>{});
+      }
       setMessage("taskMessage",t("taskError")+" "+(error.message||""));
     }finally{
       button.disabled=false;button.textContent=t("createTask");
